@@ -25,6 +25,7 @@ private:
     float _linearVelocity = 0.0f;
     float _roll = 0.0f;
     float _pitch = 0.0f;
+    float _dt = 0.0f;
 
     void CalculateAcceleration(Vector3 acceleration)
     {
@@ -45,7 +46,7 @@ private:
             .Z = static_cast<float>(gyro.Z) / Acelerometro::GYRO_LSB_ESCALE};
     }
 
-    void CalculateLinearAcceleration(float dt)
+    void CalculateLinearAcceleration()
     {
         constexpr float SENSIBILITY = 0.2f;
 
@@ -62,7 +63,7 @@ private:
 
         if (std::fabs(linearX) > SENSIBILITY)
         {
-            _lastLinearAcceleration.X += linearX * dt;
+            _lastLinearAcceleration.X += linearX * _dt;
         }
         else
         {
@@ -71,7 +72,7 @@ private:
 
         if (std::fabs(linearY) > SENSIBILITY)
         {
-            _lastLinearAcceleration.Y += linearY * dt;
+            _lastLinearAcceleration.Y += linearY * _dt;
         }
         else
         {
@@ -80,7 +81,7 @@ private:
 
         if (std::fabs(linearZ) > SENSIBILITY)
         {
-            _lastLinearAcceleration.Z += linearZ * dt;
+            _lastLinearAcceleration.Z += linearZ * _dt;
         }
         else
         {
@@ -92,7 +93,7 @@ private:
                                     _lastLinearAcceleration.Z * _lastLinearAcceleration.Z);
     }
 
-    void CalculateOrientation(float dt)
+    void CalculateOrientation()
     {
         float ax = _lastAcceleration.X;
         float ay = _lastAcceleration.Y;
@@ -101,8 +102,8 @@ private:
         float rollAcc = std::atan2(ay, az) * RAD_TO_DEG;
         float pitchAcc = std::atan2(-ax, std::sqrt(ay * ay + az * az)) * RAD_TO_DEG;
 
-        _roll = 0.98f * (_roll + _gyro.X * dt) + 0.02f * rollAcc;
-        _pitch = 0.98f * (_pitch + _gyro.Y * dt) + 0.02f * pitchAcc;
+        _roll = 0.98f * (_roll + _gyro.X * _dt) + 0.02f * rollAcc;
+        _pitch = 0.98f * (_pitch + _gyro.Y * _dt) + 0.02f * pitchAcc;
     }
 
 public:
@@ -115,18 +116,23 @@ public:
         _lastMicros = ::esp_timer_get_time();
     }
 
+    float GetDt()
+    {
+        return _dt;
+    }
+
     void UpdateAcceleration()
     {
         Acelerometro::RawSensor sensors = _acelerometro.GetAllRegisters();
 
         int64_t nowMicro = ::esp_timer_get_time();
-        float dt = static_cast<float>(nowMicro - _lastMicros) / 1000000.0f;
+        _dt = static_cast<float>(nowMicro - _lastMicros) / 1000000.0f;
         _lastMicros = nowMicro;
 
         CalculateAcceleration(sensors.RawAcceleration);
         CalculateGyro(sensors.RawGyro);
-        CalculateOrientation(dt);
-        CalculateLinearAcceleration(dt);
+        CalculateOrientation();
+        CalculateLinearAcceleration();
     }
 
     Vector3F GetAcceleration()
