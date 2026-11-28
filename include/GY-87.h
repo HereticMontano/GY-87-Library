@@ -8,13 +8,102 @@
 
 class Gy87
 {
+
 private:
+    static constexpr float GRAVITY_MPS2 = 9.80665f; // 1g = 9.80665 m/s^2;
+    static constexpr float RAD_TO_DEG = (180.0f / 3.14159265f);
+    static constexpr float DEG_TO_RAD = (3.14159265f / 180.0f);
+
     Brujula _brujula;
     Acelerometro _acelerometro;
     Barometro _barometro;
 
     int64_t _lastMicros;
+    Vector3F _lastLinearAcceleration;
     Vector3F _lastAcceleration;
+    Vector3F _gyro;
+    float _linearVelocity = 0.0f;
+    float _roll = 0.0f;
+    float _pitch = 0.0f;
+
+    void CalculateAcceleration(Vector3 acceleration)
+    {
+
+        _lastAcceleration = {
+            .X = (static_cast<float>(acceleration.X) / Acelerometro::ACCELEROMETER_LSB_SENSITIVE) * GRAVITY_MPS2,
+            .Y = (static_cast<float>(acceleration.Y) / Acelerometro::ACCELEROMETER_LSB_SENSITIVE) * GRAVITY_MPS2,
+            .Z = (static_cast<float>(acceleration.Z) / Acelerometro::ACCELEROMETER_LSB_SENSITIVE) * GRAVITY_MPS2,
+        };
+    }
+
+    void CalculateGyro(Vector3 gyro)
+    {
+
+        _gyro = {
+            .X = static_cast<float>(gyro.X) / Acelerometro::GYRO_LSB_ESCALE,
+            .Y = static_cast<float>(gyro.Y) / Acelerometro::GYRO_LSB_ESCALE,
+            .Z = static_cast<float>(gyro.Z) / Acelerometro::GYRO_LSB_ESCALE};
+    }
+
+    void CalculateLinearAcceleration(float dt)
+    {
+        constexpr float SENSIBILITY = 0.2f;
+
+        float rollRad = _roll * DEG_TO_RAD;
+        float pitchRad = _pitch * DEG_TO_RAD;
+
+        float gX = -GRAVITY_MPS2 * std::sin(pitchRad);
+        float gY = GRAVITY_MPS2 * std::sin(rollRad) * std::cos(pitchRad);
+        float gZ = GRAVITY_MPS2 * std::cos(rollRad) * std::cos(pitchRad);
+
+        float linearX = _lastAcceleration.X - gX;
+        float linearY = _lastAcceleration.Y - gY;
+        float linearZ = _lastAcceleration.Z - gZ;
+
+        if (std::fabs(linearX) > SENSIBILITY)
+        {
+            _lastLinearAcceleration.X += linearX * dt;
+        }
+        else
+        {
+            _lastLinearAcceleration.X = 0;
+        }
+
+        if (std::fabs(linearY) > SENSIBILITY)
+        {
+            _lastLinearAcceleration.Y += linearY * dt;
+        }
+        else
+        {
+            _lastLinearAcceleration.Y = 0;
+        }
+
+        if (std::fabs(linearZ) > SENSIBILITY)
+        {
+            _lastLinearAcceleration.Z += linearZ * dt;
+        }
+        else
+        {
+            _lastLinearAcceleration.Z = 0;
+        }
+
+        _linearVelocity = std::sqrt(_lastLinearAcceleration.X * _lastLinearAcceleration.X +
+                                    _lastLinearAcceleration.Y * _lastLinearAcceleration.Y +
+                                    _lastLinearAcceleration.Z * _lastLinearAcceleration.Z);
+    }
+
+    void CalculateOrientation(float dt)
+    {
+        float ax = _lastAcceleration.X;
+        float ay = _lastAcceleration.Y;
+        float az = _lastAcceleration.Z;
+
+        float rollAcc = std::atan2(ay, az) * RAD_TO_DEG;
+        float pitchAcc = std::atan2(-ax, std::sqrt(ay * ay + az * az)) * RAD_TO_DEG;
+
+        _roll = 0.98f * (_roll + _gyro.X * dt) + 0.02f * rollAcc;
+        _pitch = 0.98f * (_pitch + _gyro.Y * dt) + 0.02f * pitchAcc;
+    }
 
 public:
     void Initialice()
@@ -24,6 +113,46 @@ public:
         _barometro.Initialice();
 
         _lastMicros = ::esp_timer_get_time();
+    }
+
+    void UpdateAcceleration()
+    {
+        Acelerometro::RawSensor sensors = _acelerometro.GetAllRegisters();
+
+        int64_t nowMicro = ::esp_timer_get_time();
+        float dt = static_cast<float>(nowMicro - _lastMicros) / 1000000.0f;
+        _lastMicros = nowMicro;
+
+        CalculateAcceleration(sensors.RawAcceleration);
+        CalculateGyro(sensors.RawGyro);
+        CalculateOrientation(dt);
+        CalculateLinearAcceleration(dt);
+    }
+
+    Vector3F GetAcceleration()
+    {
+        return _lastAcceleration;
+    }
+
+    float GetLinearAcceleration()
+    {
+
+        return _linearVelocity;
+    }
+
+    Vector3F GetGyro()
+    {
+        return _gyro;
+    }
+
+    float GetRoll()
+    {
+        return _roll;
+    }
+
+    float GetPitch()
+    {
+        return _pitch;
     }
 
     float GetTemprature()
@@ -36,81 +165,13 @@ public:
         return _barometro.GetAltitud();
     }
 
-    Vector3F GetAcceleration()
-    {
-        constexpr float ACCEL_LSB_2G = 16384.0f; // Escala por defecto (±2g)
-        constexpr float GRAVITY_MPS2 = 9.80665f; // 1g = 9.80665 m/s^2;
-
-        Vector3 acceleration = _acelerometro.GetAcceleration();
-
-        Vector3F accelerationF;
-        accelerationF.X = (static_cast<float>(acceleration.X) / ACCEL_LSB_2G) * GRAVITY_MPS2;
-        accelerationF.Y = (static_cast<float>(acceleration.Y) / ACCEL_LSB_2G) * GRAVITY_MPS2;
-        accelerationF.Z = (static_cast<float>(acceleration.Z) / ACCEL_LSB_2G) * GRAVITY_MPS2;
-
-        return accelerationF;
-    }
-
-    float GetLinearAcceleration()
-    {
-
-        Vector3F acc = GetAcceleration();
-        int64_t nowMicro = ::esp_timer_get_time();
-        float dt = static_cast<float>(nowMicro - _lastMicros) / 1000000.0f;
-        _lastMicros = nowMicro;
-
-        if (static_cast<int32_t>(acc.X) != 0)
-        {
-            _lastAcceleration.X += acc.X * dt;
-        }
-        else
-        {
-            _lastAcceleration.X = 0;
-        }
-
-        if (static_cast<int32_t>(acc.Y) != 0)
-        {
-            _lastAcceleration.Y += acc.Y * dt;
-        }
-        else
-        {
-            _lastAcceleration.Y = 0;
-        }
-
-        if (static_cast<int32_t>(acc.Z) != 0)
-        {
-            _lastAcceleration.Z += acc.Z * dt;
-        }
-        else
-        {
-            _lastAcceleration.Z = 0;
-        }
-
-        return std::sqrt(_lastAcceleration.X * _lastAcceleration.X +
-                         _lastAcceleration.Y * _lastAcceleration.Y +
-                         _lastAcceleration.Z * _lastAcceleration.Z);
-    }
-
-    Vector3F GetGyro()
-    {
-        constexpr float GYRO_LSB_1000DPS = 32.8f; // Escala ±1000 °/s
-
-        Vector3 gyro = _acelerometro.GetGyro();
-
-        return {
-            .X = static_cast<float>(gyro.X) / GYRO_LSB_1000DPS,
-            .Y = static_cast<float>(gyro.Y) / GYRO_LSB_1000DPS,
-            .Z = static_cast<float>(gyro.Z) / GYRO_LSB_1000DPS};
-    }
-
     int16_t GetNPoleRadians()
     {
         Vector3 mag = _brujula.GetDirection();
-        Vector3 acc = _acelerometro.GetRawAcceleration();
 
-        float ax = static_cast<float>(acc.X);
-        float ay = static_cast<float>(acc.Y);
-        float az = static_cast<float>(acc.Z);
+        float ax = _lastAcceleration.X;
+        float ay = _lastAcceleration.Y;
+        float az = _lastAcceleration.Z;
 
         float mx = static_cast<float>(mag.X);
         float my = static_cast<float>(mag.Y);
@@ -130,7 +191,7 @@ public:
         float yHorizontal = my * cosRoll - mz * sinRoll;
 
         // 3. Calcular el rumbo hacia el Norte con las componentes ya niveladas y calcula los grado del radio
-        float headingDeg = std::atan2(yHorizontal, xHorizontal) * (180.0f / 3.14159265f);
+        float headingDeg = std::atan2(yHorizontal, xHorizontal) * RAD_TO_DEG;
 
         // 5. Normalizar al rango de 0° a 360°
         if (headingDeg < 0.0f)

@@ -1,8 +1,11 @@
 #include "Common.h"
 #include "GY-87.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 
 void loop(Gy87 &gy87);
+uint8_t _loop = 0;
 
 extern "C" void app_main(void)
 {
@@ -13,25 +16,38 @@ extern "C" void app_main(void)
     {
         loop(gy87);
     };
-
 }
 
 void loop(Gy87 &gy87)
 {
 
-    printf("Grados N: %d \n", gy87.GetNPoleRadians());
+    gy87.UpdateAcceleration();
+    vTaskDelay(pdMS_TO_TICKS(10));
 
-    Vector3F gyro = gy87.GetGyro();
+    if (_loop > 50)
+    {
+        printf("Grados N: %d \n", gy87.GetNPoleRadians());
 
-    printf("Gyro X: %.2f | Gyro  Y: %.2f | Gyro Z: %.2f \n", gyro.X, gyro.Y, gyro.Z);
+        Vector3F gyro = gy87.GetGyro();
 
-    Vector3F acceleration = gy87.GetAcceleration();
+        printf("Gyro X: %.2f | Gyro  Y: %.2f | Gyro Z: %.2f \n", gyro.X, gyro.Y, gyro.Z);
 
-    printf("V X: %f  | V Y: %f  | V Z: %f \n", acceleration.X, acceleration.Y, acceleration.Z);
+        Vector3F acceleration = gy87.GetAcceleration();
 
-    printf("Velocidad: %f m/s \n", gy87.GetLinearAcceleration());
+        printf("V X: %f  | V Y: %f  | V Z: %f \n", acceleration.X, acceleration.Y, acceleration.Z);
 
-    printf("Cº: %f \n", gy87.GetTemprature());
+        printf("Velocidad: %f m/s \n", gy87.GetLinearAcceleration());
 
-    printf("hPa: %f \n", gy87.GetPresure());
+        printf("Roll: %f \n", gy87.GetRoll());
+        printf("Pitch: %f \n", gy87.GetPitch());
+
+        printf("Cº: %f \n", gy87.GetTemprature());
+
+        printf("hPa: %f \n", gy87.GetPresure());
+        _loop = 0;
+    }
+    else
+    {
+        _loop++;
+    }
 }
