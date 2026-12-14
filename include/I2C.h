@@ -7,20 +7,26 @@ class I2C
 {
 private:
     static constexpr ::i2c_port_t I2C_PORT = i2c_port_t::I2C_NUM_0;
-    static constexpr ::gpio_num_t I2C_SCL_PIN = gpio_num_t::GPIO_NUM_7;
-    static constexpr ::gpio_num_t I2C_SDA_PIN = gpio_num_t::GPIO_NUM_6;
     static constexpr uint8_t I2C_PROBE_TIMEOUT_MS = 50;
 
+    static inline ::gpio_num_t I2C_SCL_PIN = gpio_num_t::GPIO_NUM_NC;
+    static inline ::gpio_num_t I2C_SDA_PIN = gpio_num_t::GPIO_NUM_NC;
     static inline ::i2c_master_bus_handle_t _masterBus = nullptr;
 
     ::i2c_master_dev_handle_t _deviceHandle;
     uint16_t _addressDevice;
 
 public:
-    I2C(uint16_t addressDevice)
+    I2C(gpio_num_t sclPin, gpio_num_t sdaPin)
+    {
+        I2C_SCL_PIN = sclPin;
+        I2C_SDA_PIN = sdaPin;
+    };  
+
+    void SetAddresDevice(uint16_t addressDevice)
     {
         _addressDevice = addressDevice;
-    };
+    }
 
     void Init()
     {
@@ -37,7 +43,7 @@ public:
                 .trans_queue_depth = 0,
                 .flags = {.enable_internal_pullup = true, .allow_pd = false}};
 
-            ::esp_err_t status = ::i2c_new_master_bus(&config, &_masterBus);
+            ::i2c_new_master_bus(&config, &_masterBus);
         }
 
         ::i2c_device_config_t confiDevice{

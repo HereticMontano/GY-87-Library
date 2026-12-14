@@ -21,11 +21,16 @@ private:
   static constexpr uint8_t MOD_ODR = (0b00 << 2);
   static constexpr uint8_t MOD_CONTINUES_MESURING = (0b01 << 0);
 
-  I2C _communicationI2C = I2C(ADD_QMC5883L);
+  I2C _communicationI2C;
 
 public:
+  Brujula(I2C i2c): _communicationI2C(i2c)
+  {    
+    _communicationI2C.SetAddresDevice(ADD_QMC5883L);
+  }
   void Initialize()
   {
+
     _communicationI2C.Init();
     _communicationI2C.I2cWriteReg(REG_SET_QMC5883L, SET_PERIOD);
     _communicationI2C.I2cWriteReg(REG_MOD_QMC5883L,

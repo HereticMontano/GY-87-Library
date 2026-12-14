@@ -16,26 +16,32 @@ public:
     static constexpr float GYRO_LSB_ESCALE = 32.8f;               // Escala ±1000 °/s
 
 private:
+
     static constexpr uint8_t ADD_MPU6050 = 0x68;
 
+    static constexpr uint8_t REG_SMPLRT_DIV = 0x19;
     static constexpr uint8_t REG_CONFIG = 0x1A;
     static constexpr uint8_t REG_GYRO_CONFIG = 0x1B;
     static constexpr uint8_t REG_ACCEL_CONFIG = 0x1C;
     static constexpr uint8_t REG_INT_PIN_CFG = 0x37;
+    static constexpr uint8_t REG_INT_ENABLE = 0x38;
     static constexpr uint8_t REG_ACCEL_XOUT_H = 0x3B;
     static constexpr uint8_t REG_GYRO_XOUT_H = 0x43;
     static constexpr uint8_t REG_PWR_MGMT_1 = 0x6B;
+    
 
     static constexpr uint8_t MPU_WAKE_UP = 0x00;
     static constexpr uint8_t MPU_I2C_BYPASS_EN = 0x02;
     static constexpr uint8_t MODE_CONFIG = 0x03;  // Medition 44hz
     static constexpr uint8_t GYRO_CONFIG = 0x10;  // ±1000 °/s (FS_SEL = 2)
     static constexpr uint8_t ACCEL_CONFIG = 0x10; // 8g AFS_SEL = 2
+    static constexpr uint8_t DATA_RDY_EN = 0x01;
+    static constexpr uint8_t SMPLRT_DIV = 0x03;
 
     Vector3 _offSetAcceleration;
     Vector3 _offSetGyro;
 
-    I2C _communicationI2C = I2C(ADD_MPU6050);
+    I2C _communicationI2C;
 
     void SetOffSet()
     {
@@ -61,7 +67,7 @@ private:
             sumGyroY += raw.RawGyro.Y;
             sumGyroZ += raw.RawGyro.Z;
 
-            esp_rom_delay_us(2000);
+            esp_rom_delay_us(4000);
         }
 
         _offSetAcceleration.X = static_cast<int16_t>(sumAccelerationX / takes);
@@ -87,8 +93,13 @@ private:
     }
 
 public:
-    void Initialice()
+    Acelerometro(I2C i2c) : _communicationI2C(i2c)
     {
+        _communicationI2C.SetAddresDevice(ADD_MPU6050);
+    }
+
+    void Initialice()
+    {        
         _communicationI2C.Init();
 
         _communicationI2C.I2cWriteReg(REG_PWR_MGMT_1, MPU_WAKE_UP);
@@ -98,9 +109,12 @@ public:
         _communicationI2C.I2cWriteReg(REG_CONFIG, MODE_CONFIG);
         _communicationI2C.I2cWriteReg(REG_GYRO_CONFIG, GYRO_CONFIG);
         _communicationI2C.I2cWriteReg(REG_ACCEL_CONFIG, ACCEL_CONFIG);
+
+        _communicationI2C.I2cWriteReg(REG_SMPLRT_DIV, SMPLRT_DIV);
+        _communicationI2C.I2cWriteReg(REG_INT_ENABLE, DATA_RDY_EN);        
         esp_rom_delay_us(10000);
         SetOffSet();
-    };    
+    };
 
     RawSensor GetAllRegisters()
     {

@@ -3,25 +3,41 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 
-
+static void UpdateAccelerationEvent(void *arg);
 void loop(Gy87 &gy87);
 uint8_t _loop = 0;
 
+
+
 extern "C" void app_main(void)
 {
-
-    Gy87 gy87;
-    gy87.Initialice();
+    
+    TaskHandle_t sensorTaskHandle;
+    
+    Gy87 gy87(GPIO_NUM_7, GPIO_NUM_6, GPIO_NUM_5);
+    xTaskCreatePinnedToCore(UpdateAccelerationEvent, "UpdateAccelerationEvent", 5000, &gy87, 2, &sensorTaskHandle, 1);
+    gy87.Initialice(sensorTaskHandle);
+     
     while (true)
     {
         loop(gy87);
     };
 }
 
+static void UpdateAccelerationEvent(void *arg)
+    {
+        Gy87 *self = static_cast<Gy87 *>(arg);
+        while (true)
+        {
+            ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+            self->UpdateAcceleration();
+        }
+    }
+
 void loop(Gy87 &gy87)
 {
 
-    gy87.UpdateAcceleration();
+   // gy87.UpdateAcceleration();
     vTaskDelay(pdMS_TO_TICKS(10));
 
     if (_loop > 50)

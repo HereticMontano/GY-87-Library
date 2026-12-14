@@ -5,6 +5,11 @@
 #include "Barometro.h"
 #include <esp_timer.h>
 #include <cmath>
+#include <optional>
+#include "driver/gpio.h"
+#include "esp_attr.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 class Gy87
 {
@@ -14,9 +19,15 @@ private:
     static constexpr float RAD_TO_DEG = (180.0f / 3.14159265f);
     static constexpr float DEG_TO_RAD = (3.14159265f / 180.0f);
 
-    Brujula _brujula;
-    Acelerometro _acelerometro;
-    Barometro _barometro;
+    gpio_num_t _sclPin;
+    gpio_num_t _sdaPin;
+    gpio_num_t _intaPin;
+
+    TaskHandle_t _sensorTaskHandle = nullptr;
+
+    std::optional<Brujula> _brujula = std::nullopt;
+    std::optional<Acelerometro> _acelerometro = std::nullopt;
+    std::optional<Barometro> _barometro = std::nullopt;
 
     int64_t _lastMicros;
     Vector3F _lastLinearAcceleration;
@@ -106,14 +117,57 @@ private:
         _pitch = 0.98f * (_pitch + _gyro.Y * _dt) + 0.02f * pitchAcc;
     }
 
-public:
-    void Initialice()
+    static void IRAM_ATTR ChangeSensorIRS(void *arg)
     {
-        _acelerometro.Initialice();
-        _brujula.Initialize();
-        _barometro.Initialice();
+        Gy87 *self = static_cast<Gy87 *>(arg);
+        BaseType_t higherPriorityTaskWoken = pdFALSE;
+
+        if (self->_sensorTaskHandle != nullptr)
+        {
+            vTaskNotifyGiveFromISR(self->_sensorTaskHandle, &higherPriorityTaskWoken);
+            if (higherPriorityTaskWoken == pdTRUE)
+            {
+                portYIELD_FROM_ISR();
+            }
+        }
+    }
+
+    
+
+public:
+    Gy87(gpio_num_t sclPin, gpio_num_t sdaPin, gpio_num_t intaPin)
+    {
+        _sclPin = sclPin;
+        _sdaPin = sdaPin;
+        _intaPin = intaPin;
+        
+    }
+    void Initialice(TaskHandle_t sensorTaskHandle)
+    {
+        _brujula.emplace(I2C(_sclPin, _sdaPin));
+        _acelerometro.emplace(I2C(_sclPin, _sdaPin));
+        _barometro.emplace(I2C(_sclPin, _sdaPin));
+
+        _acelerometro->Initialice();
+        _brujula->Initialize();
+        _barometro->Initialice();
 
         _lastMicros = ::esp_timer_get_time();
+
+        gpio_config_t config =
+            {
+                .pin_bit_mask = 1ULL << _intaPin,
+                .mode = GPIO_MODE_INPUT,
+                .pull_up_en = GPIO_PULLUP_DISABLE,
+                .pull_down_en = GPIO_PULLDOWN_DISABLE,
+                .intr_type = GPIO_INTR_POSEDGE
+
+        };
+        gpio_config(&config);
+        gpio_install_isr_service(0);
+       
+        _sensorTaskHandle = sensorTaskHandle;
+        gpio_isr_handler_add(_intaPin, ChangeSensorIRS, this);
     }
 
     float GetDt()
@@ -123,7 +177,7 @@ public:
 
     void UpdateAcceleration()
     {
-        Acelerometro::RawSensor sensors = _acelerometro.GetAllRegisters();
+        Acelerometro::RawSensor sensors = _acelerometro->GetAllRegisters();
 
         int64_t nowMicro = ::esp_timer_get_time();
         _dt = static_cast<float>(nowMicro - _lastMicros) / 1000000.0f;
@@ -163,17 +217,17 @@ public:
 
     float GetTemprature()
     {
-        return _barometro.GetTemperature();
+        return _barometro->GetTemperature();
     }
 
     float GetPresure()
     {
-        return _barometro.GetAltitud();
+        return _barometro->GetAltitud();
     }
 
     int16_t GetNPoleRadians()
     {
-        Vector3 mag = _brujula.GetDirection();
+        Vector3 mag = _brujula->GetDirection();
 
         float ax = _lastAcceleration.X;
         float ay = _lastAcceleration.Y;

@@ -34,7 +34,7 @@ private:
         int16_t MC = 0;
         int16_t MD = 0;
     };
-    I2C _communicationI2C = I2C(ADD_BMP180);
+    I2C _communicationI2C;
 
     CalibrationParam _calibration;
 
@@ -107,6 +107,11 @@ private:
     }
 
 public:
+    Barometro(I2C i2c) : _communicationI2C(i2c)
+    {        
+        _communicationI2C.SetAddresDevice(ADD_BMP180);
+    }
+
     void Initialice()
     {
         _communicationI2C.Init();
